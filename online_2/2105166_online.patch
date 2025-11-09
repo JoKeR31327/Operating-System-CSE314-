@@ -1,0 +1,175 @@
+diff --git a/Makefile b/Makefile
+index 62fd0f8..7ac9833 100644
+--- a/Makefile
++++ b/Makefile
+@@ -139,6 +139,8 @@ UPROGS=\
+ 	$U/_grind\
+ 	$U/_wc\
+ 	$U/_zombie\
++	$U/_target\
++	$U/_freq\
+ 
+ fs.img: mkfs/mkfs README $(UPROGS)
+ 	mkfs/mkfs fs.img README $(UPROGS)
+diff --git a/kernel/defs.h b/kernel/defs.h
+index d1b6bb9..8c0132c 100644
+--- a/kernel/defs.h
++++ b/kernel/defs.h
+@@ -136,7 +136,7 @@ char*           strncpy(char*, const char*, int);
+ // syscall.c
+ void            argint(int, int*);
+ int             argstr(int, char*, int);
+-void            argaddr(int, uint64 *);
++int            argaddr(int, uint64 *);
+ int             fetchstr(uint64, char*, int);
+ int             fetchaddr(uint64, uint64*);
+ void            syscall();
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index ed65409..0152687 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -62,10 +62,11 @@ argint(int n, int *ip)
+ // Retrieve an argument as a pointer.
+ // Doesn't check for legality, since
+ // copyin/copyout will do that.
+-void
++int
+ argaddr(int n, uint64 *ip)
+ {
+   *ip = argraw(n);
++  return 0;
+ }
+ 
+ // Fetch the nth word-sized system call argument as a null-terminated string.
+@@ -101,6 +102,10 @@ extern uint64 sys_unlink(void);
+ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
++extern uint64 sys_setTargetChar(void);
++extern uint64 sys_countTargetFreq(void);
++
++
+ 
+ // An array mapping syscall numbers from syscall.h
+ // to the function that handles the system call.
+@@ -126,6 +131,8 @@ static uint64 (*syscalls[])(void) = {
+ [SYS_link]    sys_link,
+ [SYS_mkdir]   sys_mkdir,
+ [SYS_close]   sys_close,
++[SYS_setTargetChar]   sys_setTargetChar,
++[SYS_countTargetFreq]   sys_countTargetFreq,
+ };
+ 
+ void
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index bc5f356..bae025e 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -20,3 +20,5 @@
+ #define SYS_link   19
+ #define SYS_mkdir  20
+ #define SYS_close  21
++#define SYS_setTargetChar 22
++#define SYS_countTargetFreq 23
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index 3b4d5bd..a273060 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -91,3 +91,30 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++
++static char targetChar = '\0';
++uint64
++sys_setTargetChar(void) {
++    char c;
++    if (argstr(0, &c, MAXPATH) < 0)
++        return -1;
++    targetChar = c;
++    printf("Target character set to '%c'\n", targetChar);
++    return 0;
++}
++
++uint64 
++sys_countTargetFreq(void) {
++    char *str;
++    int count = 0;
++    if (argstr(0, str,MAXPATH) < 0)
++        return -1;
++    
++    while (*str) {
++        if (*str == targetChar) {
++            count++;
++        }
++        str++;
++    }
++    return count;
++}
+diff --git a/user/freq.c b/user/freq.c
+new file mode 100644
+index 0000000..bb5ea8d
+--- /dev/null
++++ b/user/freq.c
+@@ -0,0 +1,14 @@
++   #include "types.h"
++    #include "user.h"
++    #include "fcntl.h"
++
++    int main(int argc, char *argv[]) {
++        if (argc != 2) {
++            printf("Usage: freq <string>\n");
++            exit(0);
++        }
++
++        int count = countTargetFreq(argv[1]);
++        printf("Found %d occurrences of target\n", count);
++        exit(0);
++    }
+\ No newline at end of file
+diff --git a/user/target.c b/user/target.c
+new file mode 100644
+index 0000000..b6fc64c
+--- /dev/null
++++ b/user/target.c
+@@ -0,0 +1,17 @@
++#include "kernel/types.h"
++#include "user.h"
++#include "fcntl.h"
++
++int main(int argc, char *argv[]) {
++    if (argc != 2) {
++        printf("Usage: target <character>\n");
++        exit(0);
++    }
++
++    char c = argv[1][0];  
++    if (setTargetChar(c) < 0) {
++        printf("Error: Unable to set target character.\n");
++    }
++    printf("Target character set to '%c'\n", c);
++    exit(0);
++}
+\ No newline at end of file
+diff --git a/user/user.h b/user/user.h
+index 04013ca..10a8f0c 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -39,3 +39,6 @@ void free(void*);
+ int atoi(const char*);
+ int memcmp(const void *, const void *, uint);
+ void *memcpy(void *, const void *, uint);
++
++int setTargetChar(char c);
++int countTargetFreq(char* c);
+diff --git a/user/usys.pl b/user/usys.pl
+index 01e426e..477ab4a 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -36,3 +36,6 @@ entry("getpid");
+ entry("sbrk");
+ entry("sleep");
+ entry("uptime");
++entry("setTargetChar");
++entry("countTargetFreq");
++
